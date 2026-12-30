@@ -4,7 +4,7 @@
   "target_repo": "rbl-gui/gui",
   "locked": false,
   "completed": 0,
-  "pending": 7,
+  "pending": 8,
   "phases": [
     {
       "id": "gui-015",
@@ -94,13 +94,11 @@
         "ops-core/verify.sh gui_overlay exits 0",
         "components/gui_overlay/src/gui_overlay.rbl and components/gui_overlay/tests/gui_overlay_test.rbl pass rb test"
       ],
-      "status": "in_progress",
+      "status": "pending",
       "timeout_min": 120,
       "attempts": 1,
-      "deferred_attempts": 122,
-      "reopened_count": 0,
-      "claimed_by": "worker-3",
-      "claimed_at": "2026-12-30T10:31:03Z"
+      "deferred_attempts": 123,
+      "reopened_count": 0
     },
     {
       "id": "gui-021",
