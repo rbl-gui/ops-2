@@ -4,7 +4,7 @@
   "target_repo": "rbl-gui/gui",
   "locked": false,
   "completed": 0,
-  "pending": 9,
+  "pending": 10,
   "phases": [
     {
       "id": "gui-015",
@@ -45,13 +45,11 @@
         "ops-core/verify.sh gui_widget_input exits 0",
         "components/gui_widget_input/src/gui_widget_input.rbl and components/gui_widget_input/tests/gui_widget_input_test.rbl pass rb test"
       ],
-      "status": "in_progress",
+      "status": "pending",
       "timeout_min": 120,
       "attempts": 1,
       "deferred_attempts": 164,
-      "reopened_count": 0,
-      "claimed_by": "worker-2",
-      "claimed_at": "2026-12-30T08:54:31Z"
+      "reopened_count": 0
     },
     {
       "id": "gui-018",
