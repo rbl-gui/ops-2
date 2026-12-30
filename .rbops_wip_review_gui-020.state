@@ -1,0 +1,61 @@
+ROUND=1
+  - `components/gui_overlay/src/gui_overlay.rbl:536-555`, `:598-607`: `now_ms` may be negative, while `-1` is the “never expires” sentinel. Negative `now_ms + positive ttl` produces a negative `expires_at`, which `queue_tick` treats as non-expiring forever (`expires_at >= 0` condition at `:600`). Conversely `now_ms + ttl` overflowing to `Infinity` is dropped as malformed on first tick without incrementing `expired_count` (`:598-607`).
+  - **Fix:** store explicit `has_expiry`/`expires_at: nothing` instead of `-1`; require nonnegative/safe timestamps or reject overflow so silently dropped expired toasts cannot occur.
+
+- **[MAJOR] Toast IDs lose precision and become duplicate forever.**
+  - `components/gui_overlay/src/gui_overlay.rbl:556-576`, `:636-641`: `next_id` is only checked finite/`>=1`, never floored or bounded to safe integers. Fractional IDs are emitted; above `2^53`, `_qp_id + 1` no longer increments, causing duplicate IDs. `queue_dismiss` removes only the first duplicate, leaving stale duplicates behind.
+  - **Fix:** enforce positive safe integers for IDs, reject/detect exhaustion instead of emitting duplicates, and test boundary IDs.
+
+- **[MAJOR] Unbounded toast queue growth enables memory/CPU DoS.**
+  - `components/gui_overlay/src/gui_overlay.rbl:563-569`: every `queue_push` copies the entire toast list and appends with no total cap or eviction policy. `max_visible` only limits rendering (`:720-733`), and `ttl_ms: 0` toasts never expire. Repeated pushes are unbounded memory growth and O(n²) copying.
+  - **Fix:** introduce a bounded total queue capacity or eviction/ring-buffer policy with tests; also bound accepted text lengths.
+
+- **[MAJOR] `queue_rects` clamps each toast independently, producing overlapping/reordered stacks.**
+  - `components/gui_overlay/src/gui_overlay.rbl:739-751`, `:757-761`: the stack flips only if the whole stack fits the opposite side, then each toast’s `y` is clamped separately. When the stack fits the viewport but neither side relative to the anchor fully accommodates it, clamping collapses multiple toasts to the same edge row, violating non-overlap/order.
+  - **Fix:** compute/clamp the stack as a single block (or shift all rects by one common delta) and test anchor positions where neither preferred nor flipped side fully fits.
+
+- **[MAJOR] `place_popover` can report a false `side`/`flipped` state when neither side fits.**
+  - `components/gui_overlay/src/gui_overlay.rbl:913-925`, `:928-939`, `:942-943`: flips are unconditional rather than checking that the alternate side fits within margin; final clamping can place the popover on top of the anchor while returning `side: "top"`/`"left"` and `flipped: yes`. Huge gaps/anchors can overflow the fit comparisons.
+  - **Fix:** only flip when the alternate placement fits; otherwise return an explicit overflow/collision status (or a documented clamped fallback with accurate reporting). Add tests for both-side failure and anchor covering the viewport.
+
+- **[MAJOR] Shallow-copy aliasing is unverified and may break immutability promises.**
+  - `components/gui_overlay/src/gui_overlay.rbl:274`, `:303`, `:331`, `:350`, `:566`, `:609`: returned dialogs/queues reuse nested `buttons` lists and toast records by reference. If records/lists are reference-backed, mutating a returned nested object leaks into the previous state. Existing tests (`components/gui_overlay/tests/gui_overlay_test.rbl:11-21`, `:98-113`, `:163-182`) only check top-level scalar fields/lengths, not nested aliasing.
+  - **Fix:** deep-copy validated nested records/lists on state transitions, or explicitly document immutable value semantics and add aliasing tests.
+
+- **[MAJOR] Tests mask broken edge behavior and omit adversarial coverage.**
+  - `components/gui_overlay/tests/gui_overlay_test.rbl:149`: explicitly accepts `dialog_layout(d, 100, 3, 0).ok` without checking that message/button rects overlap or escape the panel; this is a false-confidence assertion for invalid height.
+  - `components/gui_overlay/tests/gui_overlay_test.rbl:405-417`: “malformed toast records” only tests a non-record string and a valid record; it never tests malformed record fields, fractional `max_visible`, bad `next_id`, expiry overflow/negative sentinel.
+  - `components/gui_overlay/tests/gui_overlay_test.rbl:243-253`, `:382-403`: no assertions for non-overlap, containment, NaN/Infinity/safe-integer limits, ANSI/control/Unicode text, tiny toast/modal/dialog sizes, `w-2 < 1`, both-side popover failure, duplicate-ID precision loss, queue growth caps, or nested aliasing.
+  - **Fix:** convert line `:149` into a containment/rejection test and add the above adversarial cases (including Unicode width/control-character injection and overflow boundaries).
+
+No crypto/constant-time surface exists in this module.
+
+NEEDS_MORE_SLICES: Harden state-boundary validation, overflow-safe bounded geometry, text/ANSI/display-width handling, toast expiry/ID/caps, overlap-safe stack placement and truthful popover flipping, plus adversarial tests replacing the current false-confidence cases.
+timestamp=2026-12-30T10:35:28.553Z level=INFO run=99b0b162 message="Sent HTTP response" http.span=115258 role=server http.method=GET http.url=/api/event http.status=200
+timestamp=2026-12-30T10:35:28.561Z level=INFO run=99b0b162 message="shutdown started" signal=SIGTERM role=cli
+timestamp=2026-12-30T10:35:28.561Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/.git/HEAD type=file http.span=115379 role=server
+timestamp=2026-12-30T10:35:28.565Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:35:28.565Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:35:28.565Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:35:28.565Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:35:28.565Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:35:28.565Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:35:28.565Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:35:28.566Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:35:28.566Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:35:28.566Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:35:28.566Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/.config/opencode/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:35:28.567Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/.config/opencode/skill type=file role=server
+timestamp=2026-12-30T10:35:28.567Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/.config/opencode/skills type=file role=server
+timestamp=2026-12-30T10:35:28.567Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/.opencode/skill type=file role=server
+timestamp=2026-12-30T10:35:28.567Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/.opencode/skills type=file role=server
+timestamp=2026-12-30T10:35:28.575Z level=INFO run=99b0b162 message="watcher stopped" path=/etc type=entries http.span=115393 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/ type=entries http.span=115394 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/home type=entries http.span=115394 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner type=entries http.span=115394 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work type=entries http.span=115394 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2 type=entries http.span=115394 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/ops-2 type=entries http.span=115394 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo type=entries http.span=115394 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/.config/opencode type=directory http.span=115394 role=server
+timestamp=2026-12-30T10:35:28.576Z level=INFO run=99b0b162 message="watcher stopped" path=/home/runner/.opencode type=directory http.span=115394 role=server
