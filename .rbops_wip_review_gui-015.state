@@ -1,0 +1,61 @@
+ROUND=1
+- `src/gui_wasm_bridge.rbl:240-241` clamps width/height to `max_dimension_value()` = `4096`, so every circle with radius ≥2048 is clipped to a wrong 4096-wide box (also x/y clamping at `src:238-239`).
+- Fix: carry raw un-clamped circle bounds through intersection or use a dedicated geometry path; add radius 2048/4096 tests.
+
+### [MAJOR] Float wire codec loses IEEE precision / not truly canonical
+- `src/gui_wasm_bridge.rbl:331-474` hand-accumulates digits in floating point and divides by separately accumulated `10^k` (`:396-402`), causing double rounding.
+- `src/gui_wasm_bridge.rbl:1878-1880` encodes using `to_text`, while `src:2008-2009, 2056-2059` decode via `parse_number_text`; decode→re-encode may change values/bytes and alter pointer/wheel coordinates.
+- `src/gui_wasm_bridge.rbl:446-451` silently maps any negative exponent magnitude >308 to `0.0` (e.g. `1e-309` loses the representable subnormal), and non-canonical forms (`+1`, `01`, `1.000`) are accepted.
+- Fix: use a strict, correctly-rounded numeric parser/formatter (or bit-level float encoding), reject non-canonical forms, and add randomized float round-trip tests.
+
+### [MAJOR] Event decoder fails open on out-of-range pointer/wheel values
+- `src/gui_wasm_bridge.rbl:2007-2023` decodes pointer `x`/`y` via `parse_number_text` then relies on `normalize_event` clamping; no explicit range rejection (contrast `pointer_id`/`button`/`buttons` at `:2017`).
+- `src/gui_wasm_bridge.rbl:2056-2068` same for wheel `x/y/delta_x/delta_y`; only timestamp is range-checked (`:2065`).
+- `src:2079-2081` does reject out-of-range resize, making the decoder policy inconsistent; tests only check resize (`tests:359`).
+- Fix: reject out-of-range numeric fields in `decode_event` rather than silently clamping; add tests for pointer/wheel bounds and NaN/Inf textual tokens.
+
+### [MAJOR] Control-character/NUL payloads accepted and blessed by tests
+- `src/gui_wasm_bridge.rbl:594-624` `hex_to_text` accepts any valid UTF-8 including `00` (NUL), `1b` (ESC), C0/C1 controls.
+- `src/gui_wasm_bridge.rbl:2102-2115` returns such text/key payloads unchanged; `tests:360` explicitly asserts `text|00|...` is accepted.
+- Downstream C/WASM/terminal consumers can truncate on NUL or interpret escape/control sequences.
+- Fix: define/validate allowed control characters (or require consumers to length-prefix), reject NUL unless explicitly safe, and replace the test with explicit policy coverage.
+
+### [MAJOR] Degenerate `stroke_rect` double-counts/redraws cells
+- `src/gui_wasm_bridge.rbl:1298-1309` when `stroke_rect` width is 1, `v47_i3` and `v47_i4` resolve to the same cell and both increment `painted` and call `list_replace`; same class of duplicate work for height 1 edge cases.
+- Fix: deduplicate edges/cells when `width == 1` or `height == 1`; test painted counts for 1×N and N×1 rects.
+
+### [MAJOR] Misleading/fake-looking tests hide the above failures
+- `tests:207-213`: `render_tui_frame(cmds, 4096, 4096)` collapses via product check; `line` test uses `dx=2,000,000 > max_pixels_value()` so `grid_line` exits early at `src:1335` and never exercises the expensive bounded distance. The “bounded offscreen line completes” claim does not test bounded work.
+- `tests:378-380`: “oversized blit geometry rejected without allocating pixels” passes `pixels: []`, so it never tests a huge pixel list allocation path.
+- Missing tests for: 1000×1000 worst-case fill/clear runtime, 4096 full-grid commands, `encode_events` >4MB round-trip, huge text before `bytes.from_text`, huge comma/pipe fields, circle radius ≥2048, pointer/wheel out-of-range wire values, degenerate stroke rects, float precision round-trips, control/NUL policy, CRLF/trailing newlines.
+- Fix: add explicit budget/performance assertions and adversarial regression cases for each blocker/major above.
+
+NEEDS_MORE_SLICES: Add global TUI render-work/grid-write budget with clip-bounded rasterization, enforce wire-size caps before event encoding and every decode split/allocation, fix circle bounds and float codec canonicalization, and add adversarial DoS/precision/range/control-char tests.
+timestamp=2026-12-30T10:14:43.629Z level=INFO run=ed85f5e3 message="Sent HTTP response" http.span=111263 role=server http.method=GET http.url=/api/event http.status=200
+timestamp=2026-12-30T10:14:43.639Z level=INFO run=ed85f5e3 message="shutdown started" signal=SIGTERM role=cli
+timestamp=2026-12-30T10:14:43.639Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/.git/HEAD type=file http.span=111414 role=server
+timestamp=2026-12-30T10:14:43.644Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:14:43.644Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:14:43.645Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:14:43.645Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:14:43.645Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:14:43.645Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:14:43.645Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:14:43.645Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:14:43.646Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:14:43.646Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:14:43.646Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/.config/opencode/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:14:43.647Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/.config/opencode/skill type=file role=server
+timestamp=2026-12-30T10:14:43.647Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/.config/opencode/skills type=file role=server
+timestamp=2026-12-30T10:14:43.647Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/.opencode/skill type=file role=server
+timestamp=2026-12-30T10:14:43.647Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/.opencode/skills type=file role=server
+timestamp=2026-12-30T10:14:43.658Z level=INFO run=ed85f5e3 message="watcher stopped" path=/etc type=entries http.span=111433 role=server
+timestamp=2026-12-30T10:14:43.658Z level=INFO run=ed85f5e3 message="watcher stopped" path=/ type=entries http.span=111433 role=server
+timestamp=2026-12-30T10:14:43.658Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home type=entries http.span=111433 role=server
+timestamp=2026-12-30T10:14:43.659Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner type=entries http.span=111434 role=server
+timestamp=2026-12-30T10:14:43.659Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work type=entries http.span=111434 role=server
+timestamp=2026-12-30T10:14:43.659Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2 type=entries http.span=111434 role=server
+timestamp=2026-12-30T10:14:43.659Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2 type=entries http.span=111434 role=server
+timestamp=2026-12-30T10:14:43.659Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo type=entries http.span=111434 role=server
+timestamp=2026-12-30T10:14:43.659Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/.config/opencode type=directory http.span=111434 role=server
+timestamp=2026-12-30T10:14:43.660Z level=INFO run=ed85f5e3 message="watcher stopped" path=/home/runner/.opencode type=directory http.span=111435 role=server
