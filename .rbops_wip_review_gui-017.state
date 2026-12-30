@@ -1,0 +1,61 @@
+ROUND=1
+timestamp=2026-12-30T10:49:14.033Z level=INFO run=e141ffa3 message=event event.id=evt_2c6918031001BzHhdvLSR60aFr event.created=1798627754033 event.type=provider.updated event.location.directory=/home/runner/work/ops-2/ops-2/target-repo event.location.workspaceID=undefined event.data={} http.span=473 role=server
+timestamp=2026-12-30T10:49:14.047Z level=INFO run=e141ffa3 message=event event.id=evt_2c691803f001i8UCT2wxwPS6GG event.created=1798627754047 event.type=model.updated event.location.directory=/home/runner/work/ops-2/ops-2/target-repo event.location.workspaceID=undefined event.data={} http.span=487 role=server
+timestamp=2026-12-30T10:49:14.061Z level=INFO run=e141ffa3 message=event event.id=evt_2c691804d001jHpAD6x9AzHJtj event.created=1798627754061 event.type=agent.updated event.location.directory=/home/runner/work/ops-2/ops-2/target-repo event.location.workspaceID=undefined event.data={} http.span=501 role=server
+timestamp=2026-12-30T10:49:14.062Z level=INFO run=e141ffa3 message=event event.id=evt_2c691804d0021HMVVo6Do2VZKi event.created=1798627754061 event.type=command.updated event.location.directory=/home/runner/work/ops-2/ops-2/target-repo event.location.workspaceID=undefined event.data={} http.span=502 role=server
+timestamp=2026-12-30T10:49:14.100Z level=INFO run=e141ffa3 message="watcher started" path=/home/runner/work/ops-2/ops-2/target-repo/.git/HEAD type=file backend=node ignores=0 http.span=540 role=server
+[0m
+> reviewer · deepseek-v4.1-flash-free
+[0m✱ [0mGrep "gui_widget_input|input" [90min . · 100 matches[0m
+[0m✱ [0mGlob "**/*" [90min . · 58 matches[0m
+> reviewer · deepseek-v4.1-flash-free
+[0m→ [0mRead components/gui_widget_input/src/gui_widget_input.rbl [90m[limit=1200][0m
+[0m→ [0mRead components/gui_widget_input/tests/gui_widget_input_test.rbl [90m[limit=1200][0m
+> reviewer · deepseek-v4.1-flash-free
+[0m→ [0mRead components/gui_widget_input/src/gui_widget_input.rbl [90m[offset=1201, limit=1200][0m
+> reviewer · deepseek-v4.1-flash-free
+[BLOCKER] Control-character/ANSI escape injection in rendered output. `normalize_line_endings` (src/gui_widget_input.rbl:147-156) strips neither C0 controls nor ESC/CSI/OSC/BiDi overrides; `apply_key` accepts any single-codepoint key including `"\x1b"` (src/gui_widget_input.rbl:1066); `render_tui` emits raw text (src/gui_widget_input.rbl:1160-1166) and `build_frame` puts raw text into `draw_text` (src/gui_widget_input.rbl:1347-1358). A crafted input can inject terminal escapes/TUI spoofing/NULs. Sanitize control characters in `normalize_line_endings`/input normalization and defensively before TUI/framebuffer emission.
+
+[BLOCKER] History memory/CPU DoS: `sanitize_history` re-normalizes up to 512 snapshots (src/gui_widget_input.rbl:211-244, especially :220-226 and :227 -> :203) on every `sanitize_state`; `sanitize_state` always rebuilds both undo and redo histories (src/gui_widget_input.rbl:338-339); nearly every operation/render calls `sanitize_state` multiple times (e.g. src/gui_widget_input.rbl:402-421, :552-553, :1258-1263). With `max_history_limit` 256 and `hard_max_length` 100000, a legitimate or forged state stores ~25.6M codepoints and each keystroke/render re-walks tens of megabytes, making per-edit cost O(history × text) and memory hundreds of MB. Enforce a total history budget (bytes/codepoints) and avoid full-history revalidation on every operation.
+
+[MAJOR] Grapheme-cluster and display-width corruption. Indexing is codepoint-based (src/gui_widget_input.rbl:103, :118, :139-145); backspace/delete remove one codepoint (src/gui_widget_input.rbl:651, :668), splitting combining marks, ZWJ emoji sequences, flags, and variation selectors. TUI/framebuffer widths assume 1 column per codepoint (src/gui_widget_input.rbl:1148-1153, :1311-1336), so CJK/emoji can overflow clip/cells and caret columns are visually wrong. The test at tests/gui_widget_input_test.rbl:478-482 actually blesses overflow for `a😀b` at width 3. Implement grapheme-aware caret/delete/selection and display-cell width accounting (wide=2, combining=0).
+
+[MAJOR] Malformed `move_vertical` delta handling. `gi66_delta` is never type/finite-validated (src/gui_widget_input.rbl:865-889); `NaN` compares false against both bounds and is then converted by `sanitize_whole` fallback to line 0 (src/gui_widget_input.rbl:875-881, :501), silently jumping to the first line; non-number deltas can break `gi66_info.line + gi66_delta`. Validate/clamp `delta` like other public coordinates and no-op on invalid values.
+
+[MAJOR] Silent destructive error path in `replace_range`: non-text replacement is coerced to `""` instead of returning `ok:no` (src/gui_widget_input.rbl:557-560). Since `replace_range` is public and can delete a selected range when passed a malformed value, reject non-text with the same error contract used by `insert`/`replace_selection`.
+
+[MAJOR] Exposed helpers lack argument validation: `sanitize_history` tests `gi22_limit <= 0` without finiteness/type/range checks (src/gui_widget_input.rbl:213), `push_history` likewise (src/gui_widget_input.rbl:246-255), and `visible_window` assumes numeric `gi79_rows` (src/gui_widget_input.rbl:1086). Adversarial direct calls with non-number/non-finite limits can error or produce malformed history/geometry.
+
+[MAJOR] Tests are insufficient/misleading for the security boundary. `"large and pathological inputs stay bounded and consistent"` only inserts 50 one-character edits and checks a 10-char cap (tests/gui_widget_input_test.rbl:641-661), never testing the 100000 cap, 256-history bound, total history memory, or runtime. No tests cover ESC/C0/NUL/control injection, combining marks/ZWJ/wide characters, `move_vertical` with NaN/strings, direct malformed `replace_range`, or non-finite/string limits on exported helpers; tests at tests/gui_widget_input_test.rbl:355-385 omit `NaN`/`Infinity`.
+
+[MINOR] `insert_tab` has an identical duplicate branch (src/gui_widget_input.rbl:630-635), and single-line pasted `"\t"` normalizes to one space (src/gui_widget_input.rbl:153) while `insert_tab` inserts four spaces (src/gui_widget_input.rbl:632, :635), causing inconsistent input semantics.
+
+NEEDS_MORE_SLICES: Add control-character/ANSI sanitization, grapheme/display-width-correct editing and rendering, bounded-total-history snapshot architecture with incremental validation, strict validation for all exported helpers/error paths, and adversarial regression tests covering control chars, grapheme clusters, wide glyphs, malformed numbers/states, and history-size DoS.
+timestamp=2026-12-30T10:50:15.367Z level=INFO run=e141ffa3 message="Sent HTTP response" http.span=61686 role=server http.method=GET http.url=/api/event http.status=200
+timestamp=2026-12-30T10:50:15.375Z level=INFO run=e141ffa3 message="shutdown started" signal=SIGTERM role=cli
+timestamp=2026-12-30T10:50:15.375Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/.git/HEAD type=file http.span=61815 role=server
+timestamp=2026-12-30T10:50:15.379Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:50:15.379Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:50:15.379Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:50:15.380Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:50:15.380Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:50:15.380Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:50:15.380Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:50:15.380Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:50:15.380Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:50:15.380Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:50:15.380Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/.config/opencode/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:50:15.381Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/.config/opencode/skill type=file role=server
+timestamp=2026-12-30T10:50:15.381Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/.config/opencode/skills type=file role=server
+timestamp=2026-12-30T10:50:15.381Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/.opencode/skill type=file role=server
+timestamp=2026-12-30T10:50:15.381Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/.opencode/skills type=file role=server
+timestamp=2026-12-30T10:50:15.391Z level=INFO run=e141ffa3 message="watcher stopped" path=/etc type=entries http.span=61831 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/ type=entries http.span=61832 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/home type=entries http.span=61832 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner type=entries http.span=61832 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work type=entries http.span=61832 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2 type=entries http.span=61832 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2 type=entries http.span=61832 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo type=entries http.span=61832 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/.config/opencode type=directory http.span=61832 role=server
+timestamp=2026-12-30T10:50:15.392Z level=INFO run=e141ffa3 message="watcher stopped" path=/home/runner/.opencode type=directory http.span=61832 role=server
