@@ -1,0 +1,61 @@
+ROUND=1
+timestamp=2026-12-30T10:05:47.972Z level=INFO run=324b6152 message="watcher started" path=/home/runner/work/ops-2/ops-2/target-repo/.git/HEAD type=file backend=node ignores=0 http.span=615 role=server
+[0m
+> reviewer · deepseek-v4.1-flash-free
+[0m✱ [0mGlob "**/gui_data_table/**" [90m6 matches[0m
+[0m✱ [0mGlob "components/gui_data_table/**/*" [90m6 matches[0m
+> reviewer · deepseek-v4.1-flash-free
+[0m→ [0mRead components/gui_data_table/src/gui_data_table.rbl 
+[0m→ [0mRead components/gui_data_table/tests/gui_data_table_test.rbl 
+> reviewer · deepseek-v4.1-flash-free
+[0m→ [0mRead components/gui_data_table/src/gui_data_table.rbl [90m[offset=1138, limit=1200][0m
+> reviewer · deepseek-v4.1-flash-free
+- **[BLOCKER] Row-budget loop silently drops the entire table.** `src/gui_data_table.rbl:237-239,315,326-329,354` only copies `dt_normalize_rows_out` when the root frame reaches the `else` branch inside a `while ... and budget > 0` loop. When the budget reaches `0` on the final node, the loop exits before root finalization, leaving `[]`. `create()` allows exactly `max_rows` (`src/gui_data_table.rbl:453-457`), so 5,000 flat rows returns `{ok: yes}` with zero rows; a tree totaling >=5,000 normalized nodes also silently collapses to `[]` despite passing the top-level length check. Fix finalization outside the budget condition/retain partial output, and add boundary tests for 4,999/5,000/5,001 flat and tree rows (`tests/gui_data_table_test.rbl:283-291` only checks `row_count > 0`).
+
+- **[BLOCKER] ANSI/control-sequence injection in rendered text.** `src/gui_data_table.rbl:100-109` only replaces `\r`, `\n`, and `\t`; ESC, BEL, C0/C1 controls, OSC sequences, and bidi overrides pass through `scalar_to_text` (`src/gui_data_table.rbl:82-84`) into header/cell formatting (`src/gui_data_table.rbl:1326,1364,1370`) and TUI output (`src/gui_data_table.rbl:1411-1441`). A cell can inject terminal title changes, OSC 52 clipboard writes, or cursor/color spoofing. Strip/reject all non-printable controls and escape sequences at ingestion/sanitization, and test control payloads; `tests/gui_data_table_test.rbl:141-158` only tests newline replacement and `length`, giving false assurance.
+
+- **[MAJOR] Row IDs are neither unique nor globally generated.** Generated IDs use a per-frame local index (`src/gui_data_table.rbl:259,266-267`), so unnamed rows under different parents both become `"row-0"`; user IDs are accepted without deduplication (`src/gui_data_table.rbl:263-265`). `find_node` returns the first match (`src/gui_data_table.rbl:788-789`), `flatten_visible` marks every matching ID selected (`src/gui_data_table.rbl:950`), and `toggle_expand` expands/collapses every ID match (`src/gui_data_table.rbl:814-825`). Duplicate IDs cause wrong-row selection/expansion. Enforce a global uniqueness invariant or reject duplicate/computed IDs; tests at `tests/gui_data_table_test.rbl:10-11,60-67` never assert uniqueness.
+
+- **[MAJOR] Unbounded attacker-controlled state, filter, and text cause memory/CPU DoS.** `expanded` is copied without limit or deduplication (`src/gui_data_table.rbl:410-423`) and scanned with `contains()` per node (`src/gui_data_table.rbl:936`) and per toggle (`src/gui_data_table.rbl:814,817`), giving `O(rows * expanded)` blowup. `filter_text` has no length cap (`src/gui_data_table.rbl:435-436,899`); `node_matches` repeatedly lowercases/concatenates raw cells (`src/gui_data_table.rbl:858-864,911`); and raw cell strings/column keys/labels are stored without truncation (`src/gui_data_table.rbl:224,304,157-168`), then reused by sort/filter (`src/gui_data_table.rbl:503`). `repeat_char` also multiplies arbitrary caller-supplied text by up to 4,096 (`src/gui_data_table.rbl:1387-1400`). Cap `expanded`, dedupe it, bound filter/cell/key/label lengths at ingestion, and avoid repeated concatenation; tests do not exercise oversized state/text.
+
+- **[MAJOR] TUI width is codepoint-based, not terminal display-width or grapheme-safe.** `fit_cell` compares `length of` and slices by codepoint (`src/gui_data_table.rbl:1315-1322`); `tui_rows` does the same (`src/gui_data_table.rbl:1412-1425`). Wide CJK/emoji glyphs occupy two columns, and combining/ZWJ sequences can be split, overflowing rows and corrupting table columns despite `tests/gui_data_table_test.rbl:141-158` claiming "utf8-safe and width bounded" (the test only asserts string length). Implement grapheme/display-width fitting with tests for wide, combining, and emoji input.
+
+- **[MAJOR] Filtering shows non-matching branches and can match across cell boundaries.** `src/gui_data_table.rbl:938-941` sets `show = self_match or has_kids`; when a parent self-matches, `src/gui_data_table.rbl:953-963` pushes all children, so an unrelated child with children is displayed solely because `has_kids` is true even when neither it nor its subtree matches. Also `src/gui_data_table.rbl:858-864` joins cells with spaces before `text.index_of`, allowing a needle to match across adjacent cell values. Tests (`tests/gui_data_table_test.rbl:93-96`) only cover a matching descendant, not false-positive sibling branches or cross-cell matches.
+
+- **[MAJOR] Sort validation can be bypassed and invalid calls return raw unsanitized state.** `sanitize_state` accepts any existing `sort_key` without checking `.sortable` (`src/gui_data_table.rbl:400-405`), and `apply_sort` then sorts that non-sortable column (`src/gui_data_table.rbl:716-721`). On unknown/non-sortable keys, `set_sort` returns `dt_set_sort_state` directly (`src/gui_data_table.rbl:734-735`), and `sort_by` propagates that result (`src/gui_data_table.rbl:747-750`), so malformed caller state can escape without normalization. `tests/gui_data_table_test.rbl:52-54` claims "non-sortable columns are ignored" but never creates a column with `sortable: no`. Reject/clear non-sortable sort keys during sanitization and always return sanitized state.
+
+- **[MAJOR] `reveal_index` lacks numeric input validation.** Unlike `row_at_y` (`src/gui_data_table.rbl:1549`) and `scroll_by` (`src/gui_data_table.rbl:1038`), `reveal_index` directly compares and subtracts `dt_reveal_index_idx` without `is_finite_number` or flooring (`src/gui_data_table.rbl:1101-1115`). `nothing`, non-number text, NaN, or fractional values can trigger runtime errors or inconsistent scrolling; tests cover `"bad"` only for `row_at_y`/`move_selection` (`tests/gui_data_table_test.rbl:116,254`), not `reveal_index`. Guard finite numeric input and add malformed-value tests.
+
+- **[MAJOR] Test suite masks several defects with weak/misleading assertions.** Beyond the specific gaps above: `tests/gui_data_table_test.rbl:52-54` asserts non-sortable behavior without a non-sortable column; `tests/gui_data_table_test.rbl:141-158` equates `length` with terminal width/UTF-8 safety; `tests/gui_data_table_test.rbl:180-237` claims clip coverage but only counts `push_clip` without checking balanced `pop_clip`, bounds, or clipping behavior; `tests/gui_data_table_test.rbl:283-291` accepts any `row_count > 0` as proof of depth-cap correctness. Add adversarial fixtures for exact row budgets, duplicate IDs, control characters, huge expanded/filter/cell inputs, Unicode widths, non-sortable state injection, and invalid reveal indices.
+
+- **[MINOR] Zero-width TUI reports `total: 0` even when rows exist** (`src/gui_data_table.rbl:1406-1408`), and ghost IDs in `expanded` cannot be removed when toggling a leaf (`src/gui_data_table.rbl:811-813`).
+
+NEEDS_MORE_SLICES: Harden `gui_data_table` with boundary-safe normalization finalization, strict printable/control sanitization, unique row IDs, bounded state/text ingestion, display-width/grapheme-safe rendering, correct filter/sort validation and `reveal_index` guards, plus adversarial tests covering all above.
+timestamp=2026-12-30T10:07:43.763Z level=INFO run=324b6152 message="Sent HTTP response" http.span=116268 role=server http.method=GET http.url=/api/event http.status=200
+timestamp=2026-12-30T10:07:43.771Z level=INFO run=324b6152 message="shutdown started" signal=SIGTERM role=cli
+timestamp=2026-12-30T10:07:43.771Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/.git/HEAD type=file http.span=116414 role=server
+timestamp=2026-12-30T10:07:43.774Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:07:43.774Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:07:43.774Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:07:43.774Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:07:43.774Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:07:43.774Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:07:43.774Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:07:43.774Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:07:43.775Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:07:43.775Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:07:43.775Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/.config/opencode/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:07:43.775Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/.config/opencode/skill type=file role=server
+timestamp=2026-12-30T10:07:43.775Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/.config/opencode/skills type=file role=server
+timestamp=2026-12-30T10:07:43.775Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/.opencode/skill type=file role=server
+timestamp=2026-12-30T10:07:43.775Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/.opencode/skills type=file role=server
+timestamp=2026-12-30T10:07:43.783Z level=INFO run=324b6152 message="watcher stopped" path=/etc type=entries http.span=116426 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/ type=entries http.span=116427 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/home type=entries http.span=116427 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner type=entries http.span=116427 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work type=entries http.span=116427 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2 type=entries http.span=116427 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/ops-2 type=entries http.span=116427 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo type=entries http.span=116427 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/.config/opencode type=directory http.span=116427 role=server
+timestamp=2026-12-30T10:07:43.784Z level=INFO run=324b6152 message="watcher stopped" path=/home/runner/.opencode type=directory http.span=116427 role=server
