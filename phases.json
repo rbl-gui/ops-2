@@ -4,7 +4,7 @@
   "target_repo": "rbl-gui/gui",
   "locked": false,
   "completed": 0,
-  "pending": 10,
+  "pending": 9,
   "phases": [
     {
       "id": "gui-015",
@@ -150,11 +150,13 @@
         "ops-core/verify.sh gui_a11y exits 0",
         "components/gui_a11y/src/gui_a11y.rbl and components/gui_a11y/tests/gui_a11y_test.rbl pass rb test"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "timeout_min": 120,
       "attempts": 0,
       "deferred_attempts": 132,
-      "reopened_count": 0
+      "reopened_count": 0,
+      "claimed_by": "worker-3",
+      "claimed_at": "2026-12-30T07:29:43Z"
     }
   ]
 }
