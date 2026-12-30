@@ -1,0 +1,61 @@
+ROUND=1
+
+### [MAJOR] Unbounded grapheme allocation before clamping (DoS)
+- `src/gui_widget_button.rbl:51-66` — `clamp_text` runs `text.graphemes(value)` over the **entire** input string and materializes a list before taking the limit (`:62-66`). A huge label/id/value (e.g., hundreds of MB) causes full Unicode grapheme segmentation and list allocation just to keep 64/256 graphemes. `create` calls `text.trim`, `grapheme_count`, and `clamp_text` directly on attacker-controlled input (`:171-177`, `:199`, `:205`, `:225-226`). Need a raw byte/length early reject or bounded grapheme scan.
+
+### [MAJOR] TUI / WASM / framebuffer injection via unsanitized control characters
+- `src/gui_widget_button.rbl:164-233` and `:329-353` — `id`, `label`, `value`, and `group` accept arbitrary text including `\n`, `\r`, ANSI escape sequences (`\x1b[2J`, OSC sequences), bidi override/control chars, and NUL. No sanitization/rejection.
+- `src/gui_widget_button.rbl:527-560`, `:563-569`, `:685-696` — raw strings are concatenated into TUI text and emitted directly into WASM `widget`/`text` commands. A malicious label can inject terminal escapes, corrupt terminal state, or break line/layout framing. Also `render_tui:568` uses `text.grapheme_count` as terminal cell width; wide East Asian chars/emoji occupy 2 cells and combining/ZWJ sequences vary, so reported width and `render_rbos_fb` clipping (`:668-679`) do not match real display width — labels can overflow or underfill.
+
+### [MAJOR] Radio group can end with multiple checked radios
+- `src/gui_widget_button.rbl:468-518` — `select_radio_in_group` matches by `id` only and does not enforce uniqueness. Duplicate IDs in the same group (or forged widgets accepted by `is_widget`) cause **all** matching radios to be set `checked: yes` (`:501-503`), breaking the radio-group invariant. It also clears/modifies `disabled` radio siblings and can select a `disabled` target without checking the disabled flag (`:484-485`, `:499-507`).
+
+### [MAJOR] `pointerdown` activates and causes double-toggle
+- `src/gui_widget_button.rbl:431-442` — `pointerdown` is treated as a full activation event, identical to `click`/`tap`/`pointerup`. A normal `pointerdown` + `pointerup`/`click` sequence invokes `press` twice, toggling checkbox/switch/toggle back to the original state and firing button activation twice. Tests only cover a `pointerdown` **miss** (`tests/gui_widget_button_test.rbl:125-127`), hiding the bug.
+
+### [MAJOR] `clipped` metadata is always `yes`
+- `src/gui_widget_button.rbl:641`, `:645`, `:649`, `:682` — `clipped: yes` is hardcoded even when the widget lies entirely inside the frame (e.g., the main test at `tests/gui_widget_button_test.rbl:245-256`). Consumers cannot distinguish clipped vs unclipped output; the contract is wrong. It should be `no` when intersection equals the widget rect and frame covers it.
+
+### [MAJOR] Error-path validation order leaks malformed events
+- `src/gui_widget_button.rbl:427-434` — disabled check occurs before pointer field validation. `handle_event(disabledWidget, {type: "click", x: "bad", y: nothing})` returns `ok: yes` (`reason: "disabled"`) instead of `ok: no`; malformed event schemas are accepted based on widget state. Validate event shape/type/coords before disabled short-circuit.
+
+### [MAJOR] Test suite gaps / misleading coverage
+- `tests/gui_widget_button_test.rbl:360-372` — test named “handles extremes” only passes strings `"NaN"`/`"inf"`; it never constructs actual NaN/infinity numeric values (if supported) or checks `max_finite_number` boundary edges.
+- `tests/gui_widget_button_test.rbl:243-301` — no tests assert `clipped` is `no` for unclipped widgets, no forged-widget out-of-range rect/length rejection, no extreme frame geometry/overflow, no `display_label`/`copy_widget` malformed inputs, no duplicate radio IDs/disabled radio behavior, no pointerdown hit double-toggle, no control-char/ANSI/newline sanitization, no wide-char display-width clipping, and no huge-input DoS.
+
+### Minor
+- `src/gui_widget_button.rbl:600-611` — `append_border` aliases `gwb_append_border_cmds` into `out` (`let out = cmds`) then `push`es; if list values are reference-mutable, callers’ input lists can be mutated. Prefer copy-on-write or immutable list append semantics.
+- `src/gui_widget_button.rbl:404-414` — checkbox action is always `"check"` even when pressing an already-checked checkbox unchecks it; action contract is contradictory.
+- `src/gui_widget_button.rbl:520-524` — labels containing only invisible/control characters count as non-empty, suppressing the intended ID fallback.
+
+NEEDS_MORE_SLICES: Harden `is_widget`/public helpers against forged records and malformed inputs, bound frame/geometry and large-text processing, sanitize control/escape characters, enforce unique radio-group selection semantics, fix pointerdown activation and `clipped` reporting, and add adversarial tests covering all above. Ensure identical fixes land in `modules/gui_widget_button.rbl` (or eliminate the duplicate).
+
+VERDICT: NOT CLEAN — multiple blockers/majors remain.
+timestamp=2026-12-30T10:10:30.673Z level=INFO run=c6d7dc19 message="Sent HTTP response" http.span=44508 role=server http.method=GET http.url=/api/event http.status=200
+timestamp=2026-12-30T10:10:30.685Z level=INFO run=c6d7dc19 message="shutdown started" signal=SIGTERM role=cli
+timestamp=2026-12-30T10:10:30.685Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/.git/HEAD type=file http.span=44671 role=server
+timestamp=2026-12-30T10:10:30.691Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:10:30.692Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:10:30.692Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:10:30.692Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:10:30.693Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:10:30.693Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:10:30.693Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:10:30.693Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:10:30.693Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/CLAUDE.md type=file role=server
+timestamp=2026-12-30T10:10:30.694Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:10:30.694Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/.config/opencode/AGENTS.md type=file role=server
+timestamp=2026-12-30T10:10:30.695Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/.config/opencode/skill type=file role=server
+timestamp=2026-12-30T10:10:30.695Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/.config/opencode/skills type=file role=server
+timestamp=2026-12-30T10:10:30.695Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/.opencode/skill type=file role=server
+timestamp=2026-12-30T10:10:30.695Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/.opencode/skills type=file role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/etc type=entries http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/ type=entries http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home type=entries http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner type=entries http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work type=entries http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2 type=entries http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/ops-2 type=entries http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/work/ops-2/ops-2/target-repo type=entries http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.708Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/.config/opencode type=directory http.span=44694 role=server
+timestamp=2026-12-30T10:10:30.712Z level=INFO run=c6d7dc19 message="watcher stopped" path=/home/runner/.opencode type=directory http.span=44698 role=server
