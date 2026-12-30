@@ -2,7 +2,7 @@
   "schema_version": 1,
   "track": "gui",
   "target_repo": "rbl-gui/gui",
-  "locked": false,
+  "locked": true,
   "completed": 0,
   "pending": 10,
   "phases": [
@@ -156,5 +156,6 @@
       "deferred_attempts": 132,
       "reopened_count": 0
     }
-  ]
+  ],
+  "lock_reason": "Merged back into rbl-gui/ops after 2x3 vs 1x4 A/B test (1x4 won clearly); preserved as archive."
 }
