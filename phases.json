@@ -4,7 +4,7 @@
   "target_repo": "rbl-gui/gui",
   "locked": false,
   "completed": 0,
-  "pending": 10,
+  "pending": 9,
   "phases": [
     {
       "id": "gui-015",
@@ -15,11 +15,13 @@
         "ops-core/verify.sh gui_wasm_bridge exits 0",
         "components/gui_wasm_bridge/src/gui_wasm_bridge.rbl and components/gui_wasm_bridge/tests/gui_wasm_bridge_test.rbl pass rb test"
       ],
-      "status": "pending",
+      "status": "in_progress",
       "timeout_min": 120,
       "attempts": 0,
       "deferred_attempts": 109,
-      "reopened_count": 0
+      "reopened_count": 0,
+      "claimed_by": "worker-1",
+      "claimed_at": "2026-12-30T09:08:17Z"
     },
     {
       "id": "gui-016",
